@@ -1,0 +1,125 @@
+# Builds a Java project with its Gradle wrapper and, if the caller asks, analyses that same build with SonarQube.
+name: Gradle CI
+
+on:
+  workflow_call:
+    inputs:
+      tasks:
+        description: The Gradle tasks to run, one per line or separated by spaces.
+        type: string
+        default: build
+      working-directory:
+        description: The folder with gradlew.
+        type: string
+        default: .
+      java-version:
+        type: string
+        default: '21'
+      sonar:
+        description: Run the sonar task after the build and wait for the quality gate. Skipped with a warning without SONAR_TOKEN.
+        type: boolean
+        default: false
+      coverage-path:
+        description: Uploaded as the artifact "coverage" on every run. From the root of the repository.
+        type: string
+        default: ''
+      build-path:
+        description: Uploaded as the artifact "build" on the default branch only, for a release job. From the root of the repository.
+        type: string
+        default: ''
+      timeout-minutes:
+        type: number
+        default: 20
+    secrets:
+      SONAR_TOKEN:
+        description: Pull requests from forks and from Dependabot don't get it, so they are built and tested but not analysed.
+        required: false
+
+permissions: {}
+
+jobs:
+  build:
+    name: Build and test
+    runs-on: ubuntu-latest
+    timeout-minutes: ${{ inputs.timeout-minutes }}
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          fetch-depth: ${{ inputs.sonar && '0' || '1' }} # SonarQube reads the history
+          persist-credentials: false
+
+      - name: Set up JDK
+        uses: actions/setup-java@d1374f8ac74474200d16ef8ecee22c7ae7a51880 # v6.3.0
+        with:
+          distribution: temurin
+          java-version: ${{ inputs.java-version }}
+
+      # Also checks that the wrapper jar is one that Gradle published
+      - name: Set up Gradle
+        uses: gradle/actions/setup-gradle@e8fca55a592a1b6a1217db26eec54c8faaf5aceb # v6.5.0
+        with:
+          # The default provider is a proprietary library with its own terms of use; this one is MIT
+          cache-provider: basic
+
+      - name: Run the Gradle tasks
+        working-directory: ${{ inputs.working-directory }}
+        env:
+          TASKS: ${{ inputs.tasks }}
+        run: |
+          read -r -d '' -a tasks <<< "$TASKS" || true
+          [ "${#tasks[@]}" -gt 0 ] || { echo "::error::The input tasks names no Gradle task"; exit 1; }
+          for task in "${tasks[@]}"; do
+            [[ $task =~ ^[A-Za-z0-9:][A-Za-z0-9:._-]*$ ]] || { echo "::error::Not a Gradle task name: $task"; exit 1; }
+          done
+          ./gradlew "${tasks[@]}" --no-daemon --console=plain
+
+      - name: Upload the test reports of a failed build
+        if: failure()
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: test-reports
+          path: ${{ inputs.working-directory }}/**/build/reports/tests/
+          retention-days: 7
+          if-no-files-found: ignore
+
+      - name: Upload coverage
+        if: inputs.coverage-path != ''
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: coverage
+          path: ${{ inputs.coverage-path }}
+          retention-days: 1
+          if-no-files-found: error
+
+      - name: Upload build
+        if: >-
+          inputs.build-path != '' && github.event_name != 'pull_request' &&
+          github.ref == format('refs/heads/{0}', github.event.repository.default_branch)
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: build
+          path: ${{ inputs.build-path }}
+          retention-days: 1
+          if-no-files-found: error
+
+      - name: Cache SonarQube packages
+        if: inputs.sonar
+        uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: ~/.sonar/cache
+          key: ${{ runner.os }}-sonar
+          restore-keys: ${{ runner.os }}-sonar
+
+      - name: SonarQube analysis
+        if: inputs.sonar
+        working-directory: ${{ inputs.working-directory }}
+        env:
+          SONAR_TOKEN: ${{ secrets.SONAR_TOKEN }}
+        run: |
+          if [ -z "$SONAR_TOKEN" ]; then
+            echo "::warning::No SONAR_TOKEN in this run (a fork, Dependabot, or a caller that doesn't pass it); skipping the analysis."
+            exit 0
+          fi
+          ./gradlew sonar --no-daemon --console=plain -Dsonar.qualitygate.wait=true

@@ -1,0 +1,9 @@
+{
+  "name": "node-ci-test",
+  "private": true,
+  "packageManager": "npm@11.6.2",
+  "scripts": {
+    "lint:quick": "node -e \"if (process.versions.node.split('.')[0] !== '22') throw new Error('wrong Node: ' + process.version)\" && npm --version | grep -qx 11.6.2",
+    "build": "node -e \"const fs = require('fs'); fs.mkdirSync('out', { recursive: true }); fs.writeFileSync('out/coverage.txt', 'ok'); fs.writeFileSync('out/.hidden', 'ok')\""
+  }
+}
