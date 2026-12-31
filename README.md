@@ -42,6 +42,9 @@ jobs:
 
 Only for `pull_request`; skipped on any other event. A repository's own `.gitleaks.toml` applies.
 
+The calling repository needs its dependency graph on (Settings, Advanced Security). Without it the dependency review fails with
+"Forbidden".
+
 ```yaml
 jobs:
   checks:
@@ -89,6 +92,9 @@ jobs:
 
 It runs `build` on Java 21 unless `tasks` or `java-version` says otherwise, and takes the same `coverage-path`, `build-path` and
 `working-directory` as Node CI. When the build fails, its test reports are the artifact `test-reports`.
+
+When one run calls both, or one of them twice, give only one call a `coverage-path` and only one a `build-path`: the artifact
+names are fixed, so a later job couldn't tell them apart.
 
 ### Dependabot auto-merge
 
