@@ -1,0 +1,13 @@
+// A project without dependencies: enough to see that the workflow runs the tasks it is given
+plugins {
+    id 'base'
+}
+
+def written = [check: 'coverage.txt', assemble: 'product.txt']
+written.each { taskName, fileName ->
+    def target = layout.buildDirectory.file(fileName)
+    tasks.named(taskName) {
+        outputs.file(target)
+        doLast { target.get().asFile.text = 'ok' }
+    }
+}

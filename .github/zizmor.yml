@@ -1,0 +1,6 @@
+rules:
+  # actionlint 1.7.12 rejects `$/` in a job's uses:, and with `./` it also checks the inputs that ci.yml passes.
+  # Remove this once actionlint knows `$/`.
+  self-repository:
+    ignore:
+      - ci.yml

@@ -1,0 +1,103 @@
+# Installs a Node project from its lockfile and runs the npm scripts that the caller names, in order.
+name: Node CI
+
+on:
+  workflow_call:
+    inputs:
+      scripts:
+        description: The npm scripts to run, one per line or separated by spaces. Put the quick ones first.
+        type: string
+        required: true
+      working-directory:
+        description: The folder with package.json and package-lock.json.
+        type: string
+        default: .
+      node-version:
+        description: The Node version. Leave it out to read node-version-file.
+        type: string
+        default: ''
+      node-version-file:
+        description: The file with the Node version, from the root of the repository.
+        type: string
+        default: .node-version
+      coverage-path:
+        description: Uploaded as the artifact "coverage" on every run. From the root of the repository.
+        type: string
+        default: ''
+      build-path:
+        description: Uploaded as the artifact "build" on the default branch only, for a deploy job. From the root of the repository.
+        type: string
+        default: ''
+      timeout-minutes:
+        type: number
+        default: 15
+
+permissions: {}
+
+jobs:
+  build:
+    name: Build and test
+    runs-on: ubuntu-latest
+    timeout-minutes: ${{ inputs.timeout-minutes }}
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - name: Set up Node.js
+        uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: ${{ inputs.node-version }}
+          node-version-file: ${{ inputs.node-version == '' && inputs.node-version-file || '' }}
+          cache: npm
+          cache-dependency-path: ${{ inputs.working-directory }}/package-lock.json
+
+      # A project that names its npm version in package.json gets that one, not the one Node bundles
+      - name: Use the npm version from package.json (Corepack)
+        working-directory: ${{ inputs.working-directory }}
+        run: |
+          if jq -e '.packageManager // empty | startswith("npm@")' package.json > /dev/null; then
+            corepack enable npm
+          fi
+          npm --version
+
+      - name: Install dependencies
+        working-directory: ${{ inputs.working-directory }}
+        run: npm ci --ignore-scripts
+
+      - name: Run the npm scripts
+        working-directory: ${{ inputs.working-directory }}
+        env:
+          SCRIPTS: ${{ inputs.scripts }}
+        run: |
+          read -r -d '' -a scripts <<< "$SCRIPTS" || true
+          [ "${#scripts[@]}" -gt 0 ] || { echo "::error::The input scripts names no npm script"; exit 1; }
+          for script in "${scripts[@]}"; do
+            [[ $script =~ ^[A-Za-z0-9][A-Za-z0-9:._-]*$ ]] || { echo "::error::Not an npm script name: $script"; exit 1; }
+            echo "::group::npm run $script"
+            npm run "$script" || { echo "::endgroup::"; echo "::error::npm run $script failed"; exit 1; }
+            echo "::endgroup::"
+          done
+
+      - name: Upload coverage
+        if: inputs.coverage-path != ''
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: coverage
+          path: ${{ inputs.coverage-path }}
+          retention-days: 1
+          if-no-files-found: error
+
+      - name: Upload build
+        if: >-
+          inputs.build-path != '' && github.event_name != 'pull_request' &&
+          github.ref == format('refs/heads/{0}', github.event.repository.default_branch)
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: build
+          path: ${{ inputs.build-path }}
+          retention-days: 1
+          if-no-files-found: error
+          include-hidden-files: true
