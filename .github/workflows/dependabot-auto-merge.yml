@@ -1,0 +1,54 @@
+# Queues patch and minor Dependabot updates for merging; majors wait for a person. See README.md for the caller.
+name: Dependabot auto-merge
+
+on:
+  workflow_call:
+    secrets:
+      automerge_token:
+        description: >-
+          Merges with this token instead of the job's own. A merge by the job's own token starts no workflows on main,
+          so no release or deploy. Needs Contents and Pull requests: read and write, on the calling repository.
+        required: false
+
+permissions: {}
+
+jobs:
+  auto-merge:
+    name: Enable auto-merge
+    # The PR author, not github.actor, which is whoever last pushed or re-ran
+    if: github.event_name == 'pull_request' && github.event.pull_request.user.login == 'dependabot[bot]'
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    permissions:
+      contents: write
+      pull-requests: write
+    steps:
+      - name: Fetch update metadata
+        id: meta
+        uses: dependabot/fetch-metadata@25dd0e34f4fe68f24cc83900b1fe3fe149efef98 # v3.1.0
+
+      # Auto-merge waits only for required checks: on a branch without any, it would merge at once, untested
+      - name: Refuse a branch without required checks
+        if: >-
+          steps.meta.outputs.update-type == 'version-update:semver-patch' ||
+          steps.meta.outputs.update-type == 'version-update:semver-minor'
+        env:
+          GH_TOKEN: ${{ github.token }}
+          BASE: ${{ github.event.pull_request.base.ref }}
+        run: |
+          required="$(gh api --paginate "repos/$GITHUB_REPOSITORY/rules/branches/$BASE" \
+            --jq '.[] | select(.type == "required_status_checks") | .parameters.required_status_checks[].context')"
+          if [ -z "$required" ]; then
+            echo "::error::No ruleset requires a check on $BASE, so this update would merge untested. Require one, then re-run."
+            exit 1
+          fi
+
+      # Only queues the merge: GitHub merges once every required check has passed, so no runner waits for them
+      - name: Enable auto-merge for patch and minor updates
+        if: >-
+          steps.meta.outputs.update-type == 'version-update:semver-patch' ||
+          steps.meta.outputs.update-type == 'version-update:semver-minor'
+        env:
+          GH_TOKEN: ${{ secrets.automerge_token || github.token }}
+          PR_URL: ${{ github.event.pull_request.html_url }}
+        run: gh pr merge --auto --merge "$PR_URL"
