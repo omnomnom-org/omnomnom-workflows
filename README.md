@@ -20,6 +20,7 @@ homelab-infra has its own workflows, because its jobs run on the lab's runners.
 - **Every action is pinned to a full commit SHA.** The organization refuses anything else, in here too.
 - **Jobs run on GitHub's runners.** Never let a caller choose the runner: a pull request from a fork can edit the caller.
 - **No secrets and nothing about the homelab** in this repository. Callers pass the secrets a workflow needs, by name.
+- **Secrets and variables keep the names the repositories already use** (below). Never invent a second name for one.
 - **Share only what two repositories use.** `ci.yml` calls each workflow on the small projects in `test/`; extend it with any
   new input.
 
@@ -27,6 +28,13 @@ homelab-infra has its own workflows, because its jobs run on the lab's runners.
 
 A shared workflow can't take more permissions than its caller gives, so each calling job lists them. Its check is named after
 both jobs, for example `build / Build and test`: update the ruleset's required checks when a repository switches.
+
+| Secret | Workflow | Where it is set |
+| --- | --- | --- |
+| `SONAR_TOKEN` | `gradle-ci.yml`, with `sonar: true` | Actions secret |
+| `DEPENDABOT_AUTOMERGE_TOKEN` | `dependabot-auto-merge.yml` | Dependabot secret |
+
+No workflow here reads a variable, and `pr-checks.yml` needs no `GITLEAKS_LICENSE`: it runs the gitleaks program, not the action.
 
 ### Workflow lint
 
@@ -87,7 +95,7 @@ jobs:
     with:
       sonar: true # optional; a failed quality gate fails the job
     secrets:
-      sonar_token: ${{ secrets.SONAR_TOKEN }}
+      SONAR_TOKEN: ${{ secrets.SONAR_TOKEN }}
 ```
 
 It runs `build` on Java 21 unless `tasks` or `java-version` says otherwise, and takes the same `coverage-path`, `build-path` and
@@ -126,7 +134,7 @@ jobs:
       pull-requests: write
     uses: omnomnom-org/omnomnom-workflows/.github/workflows/dependabot-auto-merge.yml@<full commit SHA>
     secrets:
-      automerge_token: ${{ secrets.DEPENDABOT_AUTOMERGE_TOKEN }}
+      DEPENDABOT_AUTOMERGE_TOKEN: ${{ secrets.DEPENDABOT_AUTOMERGE_TOKEN }}
 ```
 
 The check shows up on the pull request as `auto-merge / Enable auto-merge`. Don't make it a required check: it is skipped on

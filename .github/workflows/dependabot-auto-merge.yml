@@ -4,7 +4,7 @@ name: Dependabot auto-merge
 on:
   workflow_call:
     secrets:
-      automerge_token:
+      DEPENDABOT_AUTOMERGE_TOKEN:
         description: >-
           Merges with this token instead of the job's own. A merge by the job's own token starts no workflows on main,
           so no release or deploy. Needs Contents and Pull requests: read and write, on the calling repository.
@@ -49,6 +49,6 @@ jobs:
           steps.meta.outputs.update-type == 'version-update:semver-patch' ||
           steps.meta.outputs.update-type == 'version-update:semver-minor'
         env:
-          GH_TOKEN: ${{ secrets.automerge_token || github.token }}
+          GH_TOKEN: ${{ secrets.DEPENDABOT_AUTOMERGE_TOKEN || github.token }}
           PR_URL: ${{ github.event.pull_request.html_url }}
         run: gh pr merge --auto --merge "$PR_URL"

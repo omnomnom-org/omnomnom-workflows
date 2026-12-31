@@ -16,7 +16,7 @@ on:
         type: string
         default: '21'
       sonar:
-        description: Run the sonar task after the build and wait for the quality gate. Skipped with a warning without sonar_token.
+        description: Run the sonar task after the build and wait for the quality gate. Skipped with a warning without SONAR_TOKEN.
         type: boolean
         default: false
       coverage-path:
@@ -31,7 +31,7 @@ on:
         type: number
         default: 20
     secrets:
-      sonar_token:
+      SONAR_TOKEN:
         description: Pull requests from forks and from Dependabot don't get it, so they are built and tested but not analysed.
         required: false
 
@@ -116,10 +116,10 @@ jobs:
         if: inputs.sonar
         working-directory: ${{ inputs.working-directory }}
         env:
-          SONAR_TOKEN: ${{ secrets.sonar_token }}
+          SONAR_TOKEN: ${{ secrets.SONAR_TOKEN }}
         run: |
           if [ -z "$SONAR_TOKEN" ]; then
-            echo "::warning::No sonar_token in this run (a fork, Dependabot, or a caller that doesn't pass it); skipping the analysis."
+            echo "::warning::No SONAR_TOKEN in this run (a fork, Dependabot, or a caller that doesn't pass it); skipping the analysis."
             exit 0
           fi
           ./gradlew sonar --no-daemon --console=plain -Dsonar.qualitygate.wait=true
